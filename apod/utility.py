@@ -6,16 +6,16 @@ Created on Mar 24, 2017
 @author=bathomas @email=brian.a.thomas@nasa.gov
 """
 
-import datetime
+from datetime import date, datetime, timedelta
 import json
 import logging
 import re
 
-import requests
-import urllib3
+from httpx import Client, Response, HTTPError
 from bs4 import BeautifulSoup
 
 # import urllib.request
+DateTimeOrStr = datetime | str | None
 
 LOG = logging.getLogger(__name__)
 logging.basicConfig(level=logging.WARN)
@@ -23,12 +23,9 @@ logging.basicConfig(level=logging.WARN)
 # location of backing APOD service
 BASE = "https://apod.nasa.gov/apod/"
 
-# Create urllib3 Pool Manager
-http = urllib3.PoolManager()
-
 
 # function for getting video thumbnails
-def _get_thumbs(data):
+def _get_thumbs(data: bool) -> str:
     global video_thumb
     if "youtube" in data or "youtu.be" in data:
         # get ID from YouTube URL
@@ -61,12 +58,12 @@ def _get_thumbs(data):
 
 
 # function that returns only last URL if there are multiple URLs stacked together
-def _get_last_url(data):
+def _get_last_url(data: str) -> str:
     regex = re.compile("(?:.(?!http[s]?://))+$")
     return regex.findall(data)[0]
 
 
-def _get_apod_chars(dt, thumbs):
+def _get_apod_chars(dt: datetime, thumbs: bool) -> dict[str, DateTimeOrStr] | None:
     media_type = "image"
     if dt:
         date_str = dt.strftime("%y%m%d")
@@ -74,19 +71,20 @@ def _get_apod_chars(dt, thumbs):
     else:
         apod_url = "%sastropix.html" % BASE
     LOG.debug("OPENING URL:" + apod_url)
-    res = requests.get(apod_url)
+    with Client() as client:
+        res: Response = client.get(apod_url)
 
-    if res.status_code == 404:
-        return None
-        # LOG.error(f'No APOD entry for URL: {apod_url}')
-        # default_obj_path = 'static/default_apod_object.json'
-        # LOG.debug(f'Loading default APOD response from {default_obj_path}')
-        # with open(default_obj_path, 'r') as f:
-        #     default_obj_props = json.load(f)
+        if res.status_code == 404:
+            return None
+            # LOG.error(f'No APOD entry for URL: {apod_url}')
+            # default_obj_path = 'static/default_apod_object.json'
+            # LOG.debug(f'Loading default APOD response from {default_obj_path}')
+            # with open(default_obj_path, 'r') as f:
+            #     default_obj_props = json.load(f)
 
-        # default_obj_props['date'] = dt.strftime('%Y-%m-%d')
+            # default_obj_props['date'] = dt.strftime('%Y-%m-%d')
 
-        # return default_obj_props
+            # return default_obj_props
 
     soup = BeautifulSoup(res.text, "html.parser")
     LOG.debug("getting the data url")
@@ -118,7 +116,7 @@ def _get_apod_chars(dt, thumbs):
         media_type = "other"
         data = ""
 
-    props = {}
+    props: dict[str, DateTimeOrStr] = {}
 
     props["explanation"] = _explanation(soup)
     props["title"] = _title(soup)
@@ -137,13 +135,12 @@ def _get_apod_chars(dt, thumbs):
         props["hdurl"] = _get_last_url(hd_data)
 
     if thumbs and media_type == "video":
-        if thumbs.lower() == "true":
-            props["thumbnail_url"] = _get_thumbs(data)
+        props["thumbnail_url"] = _get_thumbs(data)
 
     return props
 
 
-def _title(soup):
+def _title(soup: BeautifulSoup):
     """
     Accepts a BeautifulSoup object for the APOD HTML page and returns the
     APOD image title.  Highly idiosyncratic with adaptations for different
@@ -158,7 +155,7 @@ def _title(soup):
             bold_selection = center_selection.find_all("b")[0]
             title = bold_selection.text.strip()
             try:
-                title = title.encode("latin1").decode("cp1252")
+                title: str = title.encode().decode()
             except Exception as ex:
                 LOG.error(str(ex))
         else:
@@ -166,24 +163,24 @@ def _title(soup):
             bold_selection = center_selection.find_all("b")[0]
             title = bold_selection.text.strip()
             try:
-                title = title.encode("latin1").decode("cp1252")
+                title = title.encode().decode()
             except Exception as ex:
                 LOG.error(str(ex))
 
         return title
     except Exception:
         # Handler for early APOD entries
-        text = soup.title.text.split(" - ")[-1]
-        title = text.strip()
+        text: str = soup.title.text.split(" - ")[-1]
+        title: str = text.strip()
         try:
-            title = title.encode("latin1").decode("cp1252")
+            title = title.encode().decode()
         except Exception as ex:
             LOG.error(str(ex))
 
         return title
 
 
-def _copyright(soup):
+def _copyright(soup: BeautifulSoup) -> str:
     """
     Accepts a BeautifulSoup object for the APOD HTML page and returns the
     APOD image copyright.  Highly idiosyncratic with adaptations for different
@@ -195,8 +192,8 @@ def _copyright(soup):
         # There's no uniform handling of copyright (sigh). Well, we just have to
         # try every stinking text block we find...
 
-        copyright_text = None
-        use_next = False
+        copyright_text: str = ""
+        use_next: bool = False
         for element in soup.find_all("a", string=True):
             # LOG.debug("TEXT: "+element.text)
 
@@ -228,7 +225,7 @@ def _copyright(soup):
 
         if copyright_text:
             try:
-                copyright_text = copyright_text.encode("latin1").decode("cp1252")
+                copyright_text = copyright_text.encode().decode()
             except Exception as ex:
                 LOG.error(str(ex))
 
@@ -239,7 +236,7 @@ def _copyright(soup):
         raise ValueError("Unsupported schema for given date.")
 
 
-def _explanation(soup):
+def _explanation(soup: BeautifulSoup):
     """
     Accepts a BeautifulSoup object for the APOD HTML page and returns the
     APOD image explanation.  Highly idiosyncratic.
@@ -270,23 +267,23 @@ def _explanation(soup):
         s = " ".join(texts[begin_idx : begin_idx + idx])
 
     try:
-        s = s.encode("latin1").decode("cp1252")
+        s = s.encode().decode()
     except Exception as ex:
         LOG.error(str(ex))
 
     return s
 
 
-def _date(soup):
+def _date(soup: BeautifulSoup) -> str:
     """
     Accepts a BeautifulSoup object for the APOD HTML page and returns the
     date of the APOD image.
     """
     LOG.debug("getting the date from soup data.")
-    _today = datetime.date.today()
+    _today = date.today()
     for line in soup.text.split("\n"):
         today_year = str(_today.year)
-        yesterday_year = str((_today - datetime.timedelta(days=1)).year)
+        yesterday_year = str((_today - timedelta(days=1)).year)
         # Looks for the first line that starts with the current year.
         # This also checks yesterday's year so it doesn't break on January 1st at 00:00 UTC
         # before apod.nasa.gov uploads a new image.
@@ -311,15 +308,15 @@ def _date(soup):
                     "december",
                 ].index(month.lower()) + 1
                 day = int(day)
-                return datetime.date(year=year, month=month, day=day).strftime(
-                    "%Y-%m-%d"
-                )
+                return date(year=year, month=month, day=day).strftime("%Y-%m-%d")
             except:
                 LOG.debug("unable to retrieve date from line: " + line)
     raise Exception("Date not found in soup data.")
 
 
-def parse_apod(dt, use_default_today_date=False, thumbs=False):
+def parse_apod(
+    dt: datetime, use_default_today_date: bool = False, thumbs: bool = False
+) -> dict[str, DateTimeOrStr] | None:
     """
     Accepts a date in '%Y-%m-%d' format. Returns the URL of the APOD image
     of that day, noting that
@@ -338,7 +335,7 @@ def parse_apod(dt, use_default_today_date=False, thumbs=False):
 
         if use_default_today_date and dt:
             # try to get the day before
-            dt = dt - datetime.timedelta(days=1)
+            dt -= timedelta(days=1)
             return _get_apod_chars(dt, thumbs)
         else:
             # pass exception up the call stack
@@ -346,20 +343,34 @@ def parse_apod(dt, use_default_today_date=False, thumbs=False):
             raise Exception(ex)
 
 
-def get_concepts(request, text, apikey):
+def get_concepts(text: str, apikey: str):
     """
     Returns the concepts associated with the text, interleaved with integer
     keys indicating the index.
     """
     cbase = "http://access.alchemyapi.com/calls/text/TextGetRankedConcepts"
 
-    params = dict(outputMode="json", apikey=apikey, text=text)
+    params = {"outputMode": "json", "apikey": apikey, "text": text}
 
     try:
         LOG.debug("Getting response")
-        response = json.loads(request.get(cbase, fields=params))
-        clist = [concept["text"] for concept in response["concepts"]]
-        return {k: v for k, v in zip(range(len(clist)), clist)}
+        # 1. Use a context manager for the client
+        with Client() as client:
+            # 2. Call .get() correctly and use .json() method
+            res = client.get(cbase, params=params)
+            res.raise_for_status()  # 3. Check for HTTP errors (404, 500, etc.)
 
-    except Exception as ex:
-        raise ValueError(ex)
+            data = res.json()
+
+            # 4. Use list comprehension to get the text
+            clist = [concept["text"] for concept in data.get("concepts", [])]
+
+            # 5. Use enumerate for cleaner key-value mapping
+            return {i: concept for i, concept in enumerate(clist)}
+
+    except HTTPError as exc:
+        # Specific error handling for network issues
+        raise ValueError(f"Network error occurred: {exc}")
+    except KeyError as exc:
+        # Specific error handling if the API format changes
+        raise ValueError(f"Unexpected API response format: Missing key {exc}")

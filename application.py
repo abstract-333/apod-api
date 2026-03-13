@@ -18,6 +18,7 @@ adapted for AWS Elastic Beanstalk deployment
 import logging
 from datetime import date, datetime, timezone
 from random import shuffle
+from typing import Literal
 
 from flask import Flask, current_app, jsonify, render_template, request
 from flask_cors import CORS
@@ -59,7 +60,7 @@ except IOError:
     LOG.info("WARNING: NO alchemy_api.key found, concept_tagging is NOT supported")
 
 
-def _abort(code, msg, usage=True):
+def _abort(code: int, msg: str, usage: bool = True):
     if usage:
         msg += " " + _usage() + "'"
 
@@ -70,7 +71,7 @@ def _abort(code, msg, usage=True):
     return response
 
 
-def _usage(joinstr="', '", prestr="'"):
+def _usage(joinstr: str = "', '", prestr: str = "'"):
     return (
         "Allowed request fields for "
         + APOD_METHOD_NAME
@@ -88,7 +89,7 @@ def _validate(data):
     return True
 
 
-def _validate_date(dt):
+def _validate_date(dt: date):
     LOG.debug("_validate_date(dt) called")
     today = datetime.today().date()
     begin = datetime(1995, 6, 16).date()  # first APOD image date
@@ -101,7 +102,7 @@ def _validate_date(dt):
         raise ValueError("Date must be between %s and %s." % (begin_str, today_str))
 
 
-def _validate_bools(bool_args: list):
+def _validate_bools(bool_args: list[bool | Literal["true", "false", "True", "False"]]):
     """
     Validates a list of boolean arguments
 
@@ -120,7 +121,10 @@ def _validate_bools(bool_args: list):
 
 
 def _apod_handler(
-    dt, use_concept_tags=False, use_default_today_date=False, thumbs=False
+    dt: datetime,
+    use_concept_tags: bool = False,
+    use_default_today_date: bool = False,
+    thumbs: bool = False,
 ):
     """
     Accepts a parameter dictionary. Returns the response object to be
@@ -139,7 +143,7 @@ def _apod_handler(
                 )
             else:
                 page_props["concepts"] = get_concepts(
-                    request, page_props["explanation"], ALCHEMY_API_KEY
+                    page_props["explanation"], ALCHEMY_API_KEY
                 )
 
         return page_props
@@ -150,7 +154,7 @@ def _apod_handler(
         return _abort(500, "Internal Service Error", usage=False)
 
 
-def _get_json_for_date(input_date, use_concept_tags, thumbs):
+def _get_json_for_date(input_date: str | None, use_concept_tags: bool, thumbs: bool):
     """
     This returns the JSON data for a specific date, which must be a string of the form YYYY-MM-DD. If date is None,
     then it defaults to the current date.
@@ -165,7 +169,7 @@ def _get_json_for_date(input_date, use_concept_tags, thumbs):
     if not input_date:
         # fall back to using today's date IF they didn't specify a date
         use_default_today_date = True
-        dt = input_date  # None
+        dt: str | None = input_date  # None
         key = datetime.now(timezone.utc).date()
         key = (
             str(key.year)
@@ -180,7 +184,7 @@ def _get_json_for_date(input_date, use_concept_tags, thumbs):
 
     # validate input date
     else:
-        dt = datetime.strptime(input_date, "%Y-%m-%d").date()
+        dt: date = datetime.strptime(input_date, "%Y-%m-%d").date()
         _validate_date(dt)
         key = (
             str(dt.year)
@@ -228,7 +232,7 @@ def _get_json_for_date(input_date, use_concept_tags, thumbs):
     return jsonify(data)
 
 
-def _get_json_for_random_dates(count, use_concept_tags, thumbs):
+def _get_json_for_random_dates(count: int, use_concept_tags: bool, thumbs: bool):
     """
     This returns the JSON data for a set of randomly chosen dates. The number of dates is specified by the count
     parameter
@@ -266,7 +270,9 @@ def _get_json_for_random_dates(count, use_concept_tags, thumbs):
     return jsonify(all_data)
 
 
-def _get_json_for_date_range(start_date, end_date, use_concept_tags, thumbs):
+def _get_json_for_date_range(
+    start_date: str, end_date: str, use_concept_tags: bool, thumbs: bool
+):
     """
     This returns the JSON data for a range of dates, specified by start_date and end_date, which must be strings of the
     form YYYY-MM-DD. If end_date is None then it defaults to the current date.
@@ -343,7 +349,7 @@ def home():
 
 
 @app.route("/static/<asset_path>")
-def serve_static(asset_path):
+def serve_static(asset_path: str):
     return current_app.send_static_file(asset_path)
 
 
@@ -357,7 +363,6 @@ def apod():
         if not _validate(args):
             return _abort(400, "Bad Request: incorrect field passed.")
 
-        #
         input_date = args.get("date")
         count = args.get("count")
         start_date = args.get("start_date")
@@ -397,7 +402,7 @@ def apod():
 
 
 @app.errorhandler(404)
-def page_not_found(e):
+def page_not_found(e: Exception | int):
     """
     Return a custom 404 error.
     """
@@ -406,7 +411,7 @@ def page_not_found(e):
 
 
 @app.errorhandler(500)
-def app_error(e):
+def app_error(e: Exception | int):
     """
     Return a custom 500 error.
     """

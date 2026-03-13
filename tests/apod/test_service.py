@@ -1,4 +1,3 @@
-# tests/test_page_not_found.py
 """
 Tests for application.page_not_found using pytest.
 
@@ -10,6 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from apod_parser.apod_object_parser import get_data
 import application
 
 
@@ -36,3 +36,4 @@ def test_page_not_found_calls_abort_once(
 
     # Assert it was called once (keeps behavior identical to original test)
     mock_abort.assert_called_once()
+    assert get_data("DEMO_KEY")
